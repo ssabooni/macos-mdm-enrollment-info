@@ -15,19 +15,19 @@ import (
 
 // MDMInfo contains information about the MDM enrollment status of a macOS device.
 type MDMInfo struct {
-	Enrolled                bool      `json:"enrolled"`
-	ServerURL               string    `json:"server_url,omitempty"`
-	CheckinURL              string    `json:"checkin_url,omitempty"`
-	AccessRights            int       `json:"access_rights,omitempty"`
-	InstallDate             time.Time `json:"install_date,omitempty"`
-	PayloadIdentifier       string    `json:"payload_identifier,omitempty"`
-	Topic                   string    `json:"topic,omitempty"`
-	SignMessage             bool      `json:"sign_message,omitempty"`
-	IdentityCertificateUUID string    `json:"identity_certificate_uuid,omitempty"`
-	HasSCEPPayload          bool      `json:"has_scep_payload,omitempty"`
-	InstalledFromDEP        bool      `json:"installed_from_dep"`
-	UserApproved            bool      `json:"user_approved"`
-	DEPCapable              bool      `json:"dep_capable"`
+	Enrolled                bool   `json:"enrolled"`
+	ServerURL               string `json:"server_url,omitempty"`
+	CheckinURL              string `json:"checkin_url,omitempty"`
+	AccessRights            int    `json:"access_rights,omitempty"`
+	InstallDate             string `json:"install_date,omitempty"`
+	PayloadIdentifier       string `json:"payload_identifier,omitempty"`
+	Topic                   string `json:"topic,omitempty"`
+	SignMessage             bool   `json:"sign_message,omitempty"`
+	IdentityCertificateUUID string `json:"identity_certificate_uuid,omitempty"`
+	HasSCEPPayload          bool   `json:"has_scep_payload,omitempty"`
+	InstalledFromDEP        bool   `json:"installed_from_dep"`
+	UserApproved            bool   `json:"user_approved"`
+	DEPCapable              bool   `json:"dep_capable"`
 }
 
 // profilesInfo represents the plist structure for the output of /usr/bin/profiles -L -o stdout-xml
@@ -73,9 +73,9 @@ type cloudConfigTimerInfo struct {
 }
 
 const (
-	CLOUD_CCONFIG_RECORD_FOUND_FILE     = "/private/var/db/ConfigurationProfiles/Settings/.cloudConfigRecordFound"
-	CLOUD_CCONFIG_RECORD_NOT_FOUND_FILE = "/private/var/db/ConfigurationProfiles/Settings/.cloudConfigRecordNotFound"
-	CLOUD_CCONFIG_TIMER_CHECK_FILE      = "/private/var/db/ConfigurationProfiles/Settings/.cloudConfigTimerCheck"
+	CLOUD_CONFIG_RECORD_FOUND_FILE     = "/private/var/db/ConfigurationProfiles/Settings/.cloudConfigRecordFound"
+	CLOUD_CONFIG_RECORD_NOT_FOUND_FILE = "/private/var/db/ConfigurationProfiles/Settings/.cloudConfigRecordNotFound"
+	CLOUD_CONFIG_TIMER_CHECK_FILE      = "/private/var/db/ConfigurationProfiles/Settings/.cloudConfigTimerCheck"
 )
 
 // GetInfo retrieves MDM enrollment information for the device.
@@ -86,15 +86,15 @@ func GetInfo() (*MDMInfo, error) {
 	// ignore this error, if profiles can't be read, we are likely not enrolled
 	// and will return info.Enrolled = false below
 	// let's still try to get the profile status and dep status
-	profiles, _ := getMDMProfile()
+	profiles, _ := getProfiles()
 
-	status, err := getMDMProfileStatus()
+	status, err := getProfilesStatus()
 	if err == nil { // only supported on 10.13.4+
 		info.InstalledFromDEP = status.DEPEnrolled
 		info.UserApproved = status.UserApproved
 	}
 
-	depstatus := getDEPStatus(status)
+	depstatus := getDEPEnrollmentStatus(status)
 	info.DEPCapable = depstatus.DEPCapable
 
 	if profiles == nil {
@@ -111,18 +111,15 @@ func GetInfo() (*MDMInfo, error) {
 			if item.PayloadType == "com.apple.mdm" {
 				enrollProfile := item.PayloadContent
 				enrollProfileItems = payload.ProfileItems
-
-				info.Enrolled = true
 				info.ServerURL = enrollProfile.ServerURL
 				info.CheckinURL = enrollProfile.CheckInURL
 				info.AccessRights = enrollProfile.AccessRights
-				if installDate, err := time.Parse("2006-01-02 15:04:05 -0700", payload.ProfileInstallDate); err == nil {
-					info.InstallDate = installDate
-				}
 				info.PayloadIdentifier = payload.ProfileIdentifier
 				info.SignMessage = enrollProfile.SignMessage
 				info.Topic = enrollProfile.Topic
 				info.IdentityCertificateUUID = enrollProfile.IdentityCertificateUUID
+				info.InstallDate = payload.ProfileInstallDate
+				info.Enrolled = true
 				break
 			}
 		}
@@ -145,7 +142,7 @@ func GetInfo() (*MDMInfo, error) {
 	return info, nil
 }
 
-func getMDMProfile() (*profilesInfo, error) {
+func getProfiles() (*profilesInfo, error) {
 	cmd := exec.Command("/usr/bin/profiles", "-L", "-o", "stdout-xml")
 	out, err := cmd.Output()
 	if err != nil {
@@ -160,7 +157,7 @@ func getMDMProfile() (*profilesInfo, error) {
 	return &profiles, nil
 }
 
-func getMDMProfileStatus() (profileStatus, error) {
+func getProfilesStatus() (profileStatus, error) {
 	if !FileExists("/usr/bin/profiles") {
 		return profileStatus{}, errors.New("mdm: /usr/bin/profiles does not exist")
 	}
@@ -194,7 +191,7 @@ func getMDMProfileStatus() (profileStatus, error) {
 }
 
 // Gets the DEP capability status from cloud, or return it from the cache.
-func getDEPStatus(status profileStatus) depCapabilityStatus {
+func getDEPEnrollmentStatus(status profileStatus) depCapabilityStatus {
 	if runtime.GOOS != "darwin" {
 		return depCapabilityStatus{}
 	}
@@ -209,7 +206,7 @@ func getDEPStatus(status profileStatus) depCapabilityStatus {
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			if strings.Contains(string(out), "Request too soon") {
-				depCapable := getCachedDEPStatus()
+				depCapable := cachedDEPInrollmentStatus()
 				depstatus.DEPCapable = depCapable
 				return depstatus
 			}
@@ -223,7 +220,7 @@ func getDEPStatus(status profileStatus) depCapabilityStatus {
 		}
 	}
 
-	depCapable := getCachedDEPStatus()
+	depCapable := cachedDEPInrollmentStatus()
 	depstatus.DEPCapable = depCapable
 
 	return depstatus
@@ -232,17 +229,23 @@ func getDEPStatus(status profileStatus) depCapabilityStatus {
 // Due to changes in macOS 12.3, the output of profiles from cloud can only be retrieved once a day.
 // this function checks if we have checked the cloud config in the past 24 hours by reading the timer check file.
 // If the file does not exist, or cannot be read, we assume we have not checked in the past 24 hours and return false.
-func isCloudConfigRateLimited() bool {
-	if !FileExists(CLOUD_CCONFIG_TIMER_CHECK_FILE) {
+func isCloudConfigRateLimited(filePath ...string) bool {
+	var file = CLOUD_CONFIG_TIMER_CHECK_FILE
+	if len(filePath) > 0 {
+		// for testing purposes, allow passing in a different file path
+		file = filePath[0]
+	}
+	if !FileExists(file) {
 		return false
 	}
 
 	var cloudCfgTimerInfo cloudConfigTimerInfo
-	plistFile, err := os.Open(CLOUD_CCONFIG_TIMER_CHECK_FILE)
+	plistFile, err := os.Open(file)
 	if err != nil {
 		// could not open file
 		return false
 	}
+	defer plistFile.Close()
 
 	byteValue, err := io.ReadAll(plistFile)
 	if err != nil {
@@ -262,13 +265,13 @@ func isCloudConfigRateLimited() bool {
 }
 
 // Will return true if the device appears to be DEP capable based on the on-disk contents, or false if not.
-func getCachedDEPStatus() bool {
-	if FileExists(CLOUD_CCONFIG_RECORD_NOT_FOUND_FILE) {
+func cachedDEPInrollmentStatus() bool {
+	if FileExists(CLOUD_CONFIG_RECORD_NOT_FOUND_FILE) {
 		return false
 	}
 
 	var cloudConfigRecordFound map[string]interface{}
-	plistFile, err := os.Open(CLOUD_CCONFIG_RECORD_FOUND_FILE)
+	plistFile, err := os.Open(CLOUD_CONFIG_RECORD_FOUND_FILE)
 	if err != nil {
 		// could not open file
 		return false
