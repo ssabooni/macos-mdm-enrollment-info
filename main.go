@@ -3,12 +3,13 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"macos-mdm/mdm"
 	"os"
 )
 
 func main() {
 
-	info, err := GetInfo()
+	info, err := mdm.GetInfo()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error getting MDM info: %v\n", err)
 		os.Exit(1)
