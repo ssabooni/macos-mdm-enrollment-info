@@ -31,33 +31,6 @@ type MDMInfo struct {
 	DEPCapable              bool   `json:"dep_capable"`
 }
 
-// profilesInfo represents the plist structure for the output of /usr/bin/profiles -L -o stdout-xml
-type profilesInfo struct {
-	ComputerLevel []ComputerLevelInfo `plist:"_computerlevel"`
-}
-
-// ComputerLevelInfo represents the plist structure for a profile payload.
-type ComputerLevelInfo struct {
-	ProfileIdentifier  string
-	ProfileInstallDate string
-	ProfileItems       []profileItem
-}
-
-type profileItem struct {
-	PayloadContent *payloadContent
-	PayloadType    string
-}
-
-type payloadContent struct {
-	AccessRights            int
-	CheckInURL              string
-	ServerURL               string
-	ServerCapabilities      []string
-	Topic                   string
-	IdentityCertificateUUID string
-	SignMessage             bool
-}
-
 type profileStatus struct {
 	DEPEnrolled  bool
 	UserApproved bool
