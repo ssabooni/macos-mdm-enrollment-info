@@ -28,7 +28,9 @@ func (m mockFileSystem) Stat(name string) (os.FileInfo, error) {
 func TestGetInfo(t *testing.T) {
 
 	// assign the mocking instance for the fs variable
+	origFS := fs
 	fs = mockFileSystem{FileExists: true, Err: nil}
+	defer func() { fs = origFS }()
 
 	results, err := GetInfo()
 
@@ -36,23 +38,13 @@ func TestGetInfo(t *testing.T) {
 	assert.NotNil(t, results)
 }
 
-// TestGetProfiles tests the getProfiles function
-func TestGetProfiles(t *testing.T) {
-	profiles, err := getProfiles()
-
-	// Since profiles isn't present on non-macOS, the test should handle both cases
-	if err == nil {
-		assert.NotNil(t, profiles)
-	} else {
-		assert.Error(t, err)
-	}
-}
-
 // TestGetProfilesStatus tests the getProfilesStatus function
 func TestGetProfilesStatus(t *testing.T) {
 
 	// assign the mocking instance for the fs variable
+	origFS := fs
 	fs = mockFileSystem{FileExists: true, Err: nil}
+	defer func() { fs = origFS }()
 
 	status, err := getProfilesStatus()
 
@@ -80,7 +72,9 @@ func TestGetDEPEnrollmentStatus(t *testing.T) {
 func TestIsCloudConfigRateLimited(t *testing.T) {
 
 	// assign the mocking instance for the fs variable
+	origFS := fs
 	fs = mockFileSystem{FileExists: true, Err: nil}
+	defer func() { fs = origFS }()
 
 	cases := []struct {
 		name     string
@@ -95,10 +89,6 @@ func TestIsCloudConfigRateLimited(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			tmpFile, err := os.CreateTemp(t.TempDir(), "")
-			fs = mockFileSystem{
-				FileExists: true,
-				Err:        nil,
-			}
 			assert.NoError(t, err)
 			_, err = tmpFile.WriteString(c.content)
 			assert.NoError(t, err)
@@ -111,7 +101,10 @@ func TestIsCloudConfigRateLimited(t *testing.T) {
 
 // TestGetCachedDEPStatus tests the getCachedDEPStatus function
 func TestGetCachedDEPStatus(t *testing.T) {
+	origFS := fs
 	fs = mockFileSystem{FileExists: true, Err: nil}
+	defer func() { fs = origFS }()
+
 	result := cachedDEPInrollmentStatus()
 
 	assert.NotNil(t, result)

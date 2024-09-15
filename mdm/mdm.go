@@ -3,6 +3,7 @@ package mdm
 import (
 	"bytes"
 	"io"
+	"macos-mdm/profiles"
 	"os"
 	"os/exec"
 	"runtime"
@@ -86,7 +87,7 @@ func GetInfo() (*MDMInfo, error) {
 	// ignore this error, if profiles can't be read, we are likely not enrolled
 	// and will return info.Enrolled = false below
 	// let's still try to get the profile status and dep status
-	profiles, _ := getProfiles()
+	profiles, _ := profiles.Get()
 
 	status, err := getProfilesStatus()
 	if err == nil { // only supported on 10.13.4+
@@ -102,23 +103,27 @@ func GetInfo() (*MDMInfo, error) {
 		return info, nil
 	}
 
-	var enrollProfileItems []profileItem
-	for _, payload := range profiles.ComputerLevel {
-		for _, item := range payload.ProfileItems {
-			if item.PayloadContent == nil {
+	var enrollProfileItems []interface{}
+	for _, profile := range profiles {
+		for _, item := range profile.ProfileContent {
+			if item == nil {
 				continue
 			}
-			if item.PayloadType == "com.apple.mdm" {
-				enrollProfile := item.PayloadContent
-				enrollProfileItems = payload.ProfileItems
-				info.ServerURL = enrollProfile.ServerURL
-				info.CheckinURL = enrollProfile.CheckInURL
-				info.AccessRights = enrollProfile.AccessRights
-				info.PayloadIdentifier = payload.ProfileIdentifier
-				info.SignMessage = enrollProfile.SignMessage
-				info.Topic = enrollProfile.Topic
-				info.IdentityCertificateUUID = enrollProfile.IdentityCertificateUUID
-				info.InstallDate = payload.ProfileInstallDate
+			payload, ok := item.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			if payload["PayloadType"] == "com.apple.mdm" {
+				enrollProfileItems = profile.ProfileContent
+				enrollProfile := payload
+				info.ServerURL = enrollProfile["ServerURL"].(string)
+				info.CheckinURL = enrollProfile["CheckInURL"].(string)
+				info.AccessRights = enrollProfile["AccessRights"].(int)
+				info.PayloadIdentifier = payload["ProfileIdentifier"].(string)
+				info.SignMessage = enrollProfile["SignMessage"].(bool)
+				info.Topic = enrollProfile["Topic"].(string)
+				info.IdentityCertificateUUID = enrollProfile["IdentityCertificateUUID"].(string)
+				info.InstallDate = payload["ProfileInstallDate"].(string)
 				info.Enrolled = true
 				break
 			}
@@ -133,28 +138,20 @@ func GetInfo() (*MDMInfo, error) {
 	}
 
 	for _, item := range enrollProfileItems {
-		if item.PayloadType == "com.apple.security.scep" {
+		if item == nil {
+			continue
+		}
+		payload, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if payload["PayloadType"] == "com.apple.security.scep" {
 			info.HasSCEPPayload = true
 			break
 		}
 	}
 
 	return info, nil
-}
-
-func getProfiles() (*profilesInfo, error) {
-	cmd := exec.Command("/usr/bin/profiles", "-L", "-o", "stdout-xml")
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, errors.Wrap(err, "calling /usr/bin/profiles to get MDM profile payload")
-	}
-
-	var profiles profilesInfo
-	if err := plist.Unmarshal(out, &profiles); err != nil {
-		return nil, errors.Wrap(err, "unmarshal profiles output")
-	}
-
-	return &profiles, nil
 }
 
 func getProfilesStatus() (profileStatus, error) {
